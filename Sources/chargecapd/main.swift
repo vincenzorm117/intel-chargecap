@@ -26,6 +26,8 @@ final class Controller {
     var lastMode: Mode?
     /// The BCLM value we last wrote, to notice when something else changes it.
     var lastWritten: Int?
+    /// The last BCLM write error logged, so a failure that repeats every run is logged once.
+    var lastWriteError: String?
 
     init(dryRun: Bool) throws {
         self.dryRun = dryRun
@@ -60,6 +62,8 @@ final class Controller {
         if let current, let lastWritten, current != lastWritten {
             log("BCLM was changed to \(current) by something else; is AlDente or 'Manage battery longevity' on?")
         }
+        // What BCLM holds after this run: the new value if the write succeeds, otherwise the old one
+        var written = current
         // [Case] Value differs: write it (or only log it in dry-run mode)
         if current != decision.bclm {
             if dryRun {
@@ -67,13 +71,20 @@ final class Controller {
             } else {
                 do {
                     try smc.writeUInt8("BCLM", UInt8(decision.bclm))
+                    written = decision.bclm
+                    lastWriteError = nil
                     log("BCLM \(current.map(String.init) ?? "?") -> \(decision.bclm) (\(reason), battery \(battery.percent)%)")
                 } catch {
-                    log("writing BCLM failed: \(error)")
+                    // [Case] Same failure as last time (e.g. no BCLM key on this Mac): don't repeat it every 30 seconds
+                    let message = "\(error)"
+                    if message != lastWriteError {
+                        log("writing BCLM failed: \(message) (logged once until it changes)")
+                        lastWriteError = message
+                    }
                 }
             }
         }
-        lastWritten = dryRun ? current : decision.bclm
+        lastWritten = written
 
         // [Step] Log mode changes, e.g. the start and end of a heat pause
         if decision.mode != lastMode {
@@ -288,6 +299,10 @@ do {
     exit(1)
 }
 log("chargecapd \(ChargeCap.version) starting\(dryRun ? " in dry-run mode" : ""): limit \(controller.config.limit)%, config \(Paths.config.path)")
+// [Case] No BCLM key (Apple Silicon, or an unsupported Intel model): say so plainly once
+if !controller.smc.exists("BCLM") {
+    log("this Mac has no SMC key BCLM, so chargecapd can't set a charge limit here; only Intel Macs are supported")
+}
 controller.apply(reason: "startup")
 
 // [Step] Listen for the CLI and menu bar app
