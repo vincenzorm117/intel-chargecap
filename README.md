@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="packaging/AppIcon.png" alt="ChargeCap's icon: a green battery wearing sunglasses" width="160">
+</p>
+
 # chargecap
 
 Keeps a MacBook's battery at a charge limit (80% by default), like AlDente, for a Mac that
