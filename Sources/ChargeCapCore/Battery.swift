@@ -41,6 +41,12 @@ public struct BatterySnapshot: Codable, Equatable {
     /// The charge level the SMC acts on: the battery's own reading, or macOS's percent without one.
     public var controlPercent: Int { gaugePercent ?? percent }
 
+    /// The charge for people to read: macOS's percent, plus the battery's own reading when it differs.
+    public var chargeDescription: String {
+        guard let gaugePercent, gaugePercent != percent else { return "\(percent)%" }
+        return "\(percent)% (battery's own reading: \(gaugePercent)%)"
+    }
+
     /// Taking current from the adapter. Judged from the current, because macOS's charging flag
     /// stays on for a while after the SMC stops charging at the limit.
     public var takingCharge: Bool { amperageMA >= Battery.chargingCurrentMA }

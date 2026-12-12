@@ -108,6 +108,10 @@ struct PanelView: View {
     private func header(_ s: Status) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("\(s.battery.percent)%").font(.title.bold())
+            // [Case] The battery's own reading differs from macOS's: show it, since the limit uses it
+            if let gauge = s.battery.gaugePercent, gauge != s.battery.percent {
+                Text("Battery's own reading: \(gauge)%").font(.caption).foregroundStyle(.secondary)
+            }
             Text(stateText(s)).foregroundStyle(s.mode == .draining ? .red : .secondary)
         }
     }

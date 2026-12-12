@@ -53,7 +53,7 @@ final class Controller {
         if decision.topUpFinished {
             config.topUp = false
             save()
-            log("top-up finished at \(battery.percent)%; back to the \(config.limit)% limit")
+            log("top-up finished at \(battery.chargeDescription); back to the \(config.limit)% limit")
         }
 
         // [Step] Write BCLM only when it differs, and say so when something else changed it
@@ -73,7 +73,7 @@ final class Controller {
                     try smc.writeUInt8("BCLM", UInt8(decision.bclm))
                     written = decision.bclm
                     lastWriteError = nil
-                    log("BCLM \(current.map(String.init) ?? "?") -> \(decision.bclm) (\(reason), battery \(battery.percent)%)")
+                    log("BCLM \(current.map(String.init) ?? "?") -> \(decision.bclm) (\(reason), battery \(battery.chargeDescription))")
                 } catch {
                     // [Case] Same failure as last time (e.g. no BCLM key on this Mac): don't repeat it every 30 seconds
                     let message = "\(error)"
@@ -88,7 +88,7 @@ final class Controller {
 
         // [Step] Log mode changes, e.g. the start and end of a heat pause
         if decision.mode != lastMode {
-            log("mode: \(lastMode?.rawValue ?? "start") -> \(decision.mode.rawValue) at \(battery.percent)%, \(String(format: "%.1f", battery.temperatureC)) °C")
+            log("mode: \(lastMode?.rawValue ?? "start") -> \(decision.mode.rawValue) at \(battery.chargeDescription), \(String(format: "%.1f", battery.temperatureC)) °C")
             lastMode = decision.mode
         }
 

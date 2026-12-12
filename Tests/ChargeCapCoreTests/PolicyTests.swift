@@ -212,3 +212,9 @@ private let heldRegistry: [String: Any] = [
     #expect(b.controlPercent == b.percent)
 }
 
+
+@Test func describesBothReadingsOnlyWhenTheyDiffer() {
+    #expect(battery(83, gauge: 80).chargeDescription == "83% (battery's own reading: 80%)")
+    #expect(battery(80, gauge: 80).chargeDescription == "80%")
+    #expect(battery(80).chargeDescription == "80%")
+}
