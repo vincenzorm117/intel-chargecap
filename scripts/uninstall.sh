@@ -54,7 +54,15 @@ fi
 # [Step] Remove the files; the log and settings go too
 run sudo rm -f $daemon_bin /Library/LaunchDaemons/com.chargecap.daemon.plist /var/log/chargecapd.log
 run sudo rm -rf "/Library/Application Support/chargecap"
-run rm -f /usr/local/bin/chargecap $agent_plist
-run rm -rf /Applications/ChargeCap.app
+# The installer package leaves the CLI and the app owned by root, so these need sudo too
+run sudo rm -f /usr/local/bin/chargecap
+run rm -f $agent_plist
+run sudo rm -rf /Applications/ChargeCap.app
+
+# [Step] Forget the installer package's receipt
+# [Case] Installed with the package: drop its receipt so macOS doesn't list it as installed
+if pkgutil --pkg-info com.chargecap.pkg >/dev/null 2>&1; then
+  run sudo pkgutil --forget com.chargecap.pkg
+fi
 
 (( dry )) && print "\nDry run: nothing was changed." || print "\nchargecap removed; the battery will charge to 100% again."

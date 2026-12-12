@@ -1,0 +1,39 @@
+#!/bin/zsh
+# Installer package: runs as root before the files are copied. Exiting non-zero stops the
+# install. Messages go to /var/log/install.log (Installer → Window → Installer Log).
+# The ChargeCap.pkg welcome page tells people about these checks, because Installer only
+# says "the installation failed".
+set -euo pipefail
+
+here=${0:A:h}
+
+# [Step] Refuse on a Mac without the BCLM key: chargecapd would have nothing to control.
+# The Distribution script already refuses on Apple Silicon; this catches Intel models without it.
+# [Case] The key is missing
+if [[ $($here/chargecap smc read BCLM 2>&1) != 'BCLM ['* ]]; then
+  print -u2 "chargecap: this Mac has no SMC key BCLM, so chargecap can't set a charge limit on it."
+  exit 1
+fi
+
+# [Step] Refuse while AlDente runs: both programs write the same SMC key and would fight
+# [Case] AlDente or its helper is running
+if pgrep -xq AlDente || pgrep -fq aldente-pro.helper; then
+  print -u2 "chargecap: AlDente is running. Quit it and stop its helper, then run the installer again."
+  exit 1
+fi
+
+# [Step] Stop an earlier install, so the new binaries replace ones that aren't running
+# [Case] Menu bar app loaded for the person at the screen
+user=$(stat -f%Su /dev/console)
+if [[ $user != root && $user != loginwindow ]]; then
+  uid=$(id -u $user)
+  if launchctl print gui/$uid/com.chargecap.menubar >/dev/null 2>&1; then
+    launchctl bootout gui/$uid/com.chargecap.menubar || true
+  fi
+fi
+# [Case] Daemon loaded
+if launchctl print system/com.chargecap.daemon >/dev/null 2>&1; then
+  launchctl bootout system/com.chargecap.daemon || true
+  sleep 1
+fi
+exit 0

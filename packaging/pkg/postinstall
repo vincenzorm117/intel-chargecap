@@ -1,0 +1,35 @@
+#!/bin/zsh
+# Installer package: runs as root after the payload is copied (ChargeCap.app, chargecapd and
+# the daemon plist). Installs what the payload can't carry, then starts both services.
+# Messages go to /var/log/install.log.
+set -euo pipefail
+
+here=${0:A:h}
+cli_bin=/usr/local/bin/chargecap
+daemon_plist=/Library/LaunchDaemons/com.chargecap.daemon.plist
+
+# [Step] Install the command-line tool. It's copied here rather than carried in the payload,
+# so Installer never touches /usr/local/bin itself, which Homebrew owns on Intel Macs.
+mkdir -p ${cli_bin:h}
+install -o root -g wheel -m 755 $here/chargecap $cli_bin
+
+# [Step] Start the daemon (preinstall stopped any earlier one)
+launchctl bootstrap system $daemon_plist
+
+# [Step] Install and start the menu bar app for the person at the screen
+user=$(stat -f%Su /dev/console)
+# [Case] Nobody logged in at the screen, such as an install over SSH: skip, and say how
+if [[ $user == root || $user == loginwindow ]]; then
+  print "chargecap: nobody is logged in at the screen, so the menu bar app wasn't set to start."
+  print "chargecap: open /Applications/ChargeCap.app, or run scripts/install.sh as that user."
+  exit 0
+fi
+# [Case] Someone is logged in: install their LaunchAgent, owned by them, as scripts/install.sh does
+uid=$(id -u $user)
+group=$(id -gn $user)
+home=$(dscl . -read /Users/$user NFSHomeDirectory | awk '{print $2}')
+agent_plist=$home/Library/LaunchAgents/com.chargecap.menubar.plist
+sudo -u $user mkdir -p ${agent_plist:h}
+install -o $user -g $group -m 644 $here/com.chargecap.menubar.plist $agent_plist
+launchctl bootstrap gui/$uid $agent_plist
+exit 0

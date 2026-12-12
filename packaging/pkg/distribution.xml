@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Installer package layout. scripts/package.sh fills in __VERSION__ from the built app's Info.plist. -->
+<installer-gui-script minSpecVersion="2">
+    <title>ChargeCap</title>
+    <welcome file="welcome.html" mime-type="text/html"/>
+    <conclusion file="conclusion.html" mime-type="text/html"/>
+    <options customize="never" require-scripts="false"/>
+    <!-- Installs only to the startup disk: the daemon must be in /Library to run at boot. -->
+    <domains enable_localSystem="true" enable_currentUserHome="false" enable_anywhere="false"/>
+    <allowed-os-versions>
+        <os-version min="13.0"/>
+    </allowed-os-versions>
+    <installation-check script="checkMac()"/>
+    <script><![CDATA[
+function checkMac() {
+    // Apple Silicon: no BCLM key. hw.optional.arm64 is 1 even when Installer runs under Rosetta.
+    if (system.sysctl('hw.optional.arm64') == 1) {
+        my.result.type = 'Fatal';
+        my.result.title = 'ChargeCap needs an Intel Mac';
+        my.result.message = 'ChargeCap sets the charge limit through the SMC key BCLM, which only Intel Macs have.';
+        return false;
+    }
+    // AlDente writes the same SMC key. The preinstall script refuses too; this gives a clearer message.
+    try {
+        var apps = system.applications.all() || [];
+        for (var i = 0; i < apps.length; i++) {
+            var id = (apps[i].bundleIdentifier || '').toLowerCase();
+            if (id.indexOf('aldente') != -1) {
+                my.result.type = 'Fatal';
+                my.result.title = 'Quit AlDente first';
+                my.result.message = 'AlDente sets the same charge limit, so the two would fight. Quit AlDente, stop it from opening at login, then open this installer again.';
+                return false;
+            }
+        }
+    } catch (e) {}
+    return true;
+}
+    ]]></script>
+    <choices-outline>
+        <line choice="default">
+            <line choice="com.chargecap.pkg"/>
+        </line>
+    </choices-outline>
+    <choice id="default"/>
+    <choice id="com.chargecap.pkg" visible="false">
+        <pkg-ref id="com.chargecap.pkg"/>
+    </choice>
+    <pkg-ref id="com.chargecap.pkg" version="__VERSION__" onConclusion="none">chargecap-component.pkg</pkg-ref>
+</installer-gui-script>
