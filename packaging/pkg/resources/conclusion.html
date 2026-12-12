@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>body { font: 13px -apple-system, sans-serif; } li { margin-bottom: 4px; }</style>
+</head><body>
+<p><b>ChargeCap is installed and running.</b> The battery percentage appears in the menu bar.</p>
+<ul>
+  <li>If macOS shows <b>Background Items Added</b>, check System Settings → General → Login Items &amp; Extensions →
+      Allow in the Background: <b>chargecapd</b> and <b>ChargeCap</b> should be on.</li>
+  <li>In Terminal, <code>chargecap status</code> shows the charge and the limit; <code>chargecap set 80</code> changes it.</li>
+  <li>To uninstall, run <code>scripts/uninstall.sh</code> from the chargecap source folder.</li>
+</ul>
+</body></html>

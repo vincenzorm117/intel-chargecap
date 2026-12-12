@@ -85,6 +85,20 @@ step says so.
    | `ChargeCap.app` | `/Applications/ChargeCap.app` |
    | Daemon plist | `/Library/LaunchDaemons/com.chargecap.daemon.plist` |
    | Menu bar plist | `~/Library/LaunchAgents/com.chargecap.menubar.plist` |
+   **Or use the installer package** if you'd rather click through Installer, or you're setting
+   up another Mac. It installs the same files to the same places:
+   ```sh
+   scripts/build.sh
+   scripts/package.sh              # makes build/ChargeCap-0.1.0.pkg
+   open build/ChargeCap-0.1.0.pkg  # or: sudo installer -pkg build/ChargeCap-0.1.0.pkg -target /
+   ```
+   The package stops without changing anything on an Apple Silicon Mac, on a Mac without
+   `BCLM`, or while AlDente is running. When it stops, Installer only says the installation
+   failed; Window → Installer Log says why. It starts the menu bar app for whoever is logged in
+   at the screen. Over SSH, with nobody at the screen, it skips that step; run
+   `scripts/install.sh` as that user later to add it. The package is unsigned, so it opens on the
+   Mac that built it, but Gatekeeper blocks a downloaded copy. To sign it, set
+   `CHARGECAP_INSTALLER_IDENTITY="Developer ID Installer: Your Name (TEAMID)"`.
 2. **Allow the background items.** macOS shows a **Background Items Added** notification.
    - GUI: System Settings → General → Login Items & Extensions → **Allow in the Background**:
      make sure **chargecapd** and **ChargeCap** are on. They may show as "unidentified
@@ -168,7 +182,8 @@ Layout:
 | `Sources/chargecapd` | The daemon. Listens on `/var/run/chargecap.sock` (root:admin, mode 0660) |
 | `Sources/chargecap` | The CLI |
 | `Sources/ChargeCapBar` | The menu bar app |
-| `packaging/` | launchd plists and the app's `Info.plist` |
-| `scripts/` | Build, install and uninstall scripts; each takes `--dry-run` |
+| `packaging/` | launchd plists, the app's `Info.plist` and its icon |
+| `packaging/pkg/` | The installer package's scripts, layout and welcome pages |
+| `scripts/` | Build, install, package and uninstall scripts; each takes `--dry-run` |
 
 Settings are stored in `/Library/Application Support/chargecap/config.json`.

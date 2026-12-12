@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>body { font: 13px -apple-system, sans-serif; } li { margin-bottom: 4px; }</style>
+</head><body>
+<p><b>ChargeCap</b> keeps this Mac's battery at a charge limit (80% by default). It installs:</p>
+<ul>
+  <li><b>chargecapd</b>, a background service that starts at boot and keeps the limit applied</li>
+  <li><b>ChargeCap</b>, a menu bar app with the charge and a limit slider</li>
+  <li><b>chargecap</b>, a command-line tool in /usr/local/bin</li>
+</ul>
+<p><b>Before you continue:</b></p>
+<ul>
+  <li>Turn off System Settings → Battery → (i) next to Battery Health → <b>Manage battery longevity</b>.</li>
+  <li>Quit <b>AlDente</b> if you have it, and turn it off under System Settings → General → Login Items &amp; Extensions.
+      The installer stops if AlDente is running.</li>
+</ul>
+<p>This Mac needs to be an Intel Mac with the SMC key BCLM. If it isn't, the installer stops without changing anything.</p>
+</body></html>
