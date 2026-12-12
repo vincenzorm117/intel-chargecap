@@ -94,7 +94,7 @@ case "full":
     let cancel = args.first == "cancel"
     let s = send(Request(.topUp, cancel ? 0 : 1))
     print(cancel ? "Top-up cancelled; limit is \(s.config.limit)%."
-                 : "Charging to 100% once (now \(s.battery.percent)%), then back to \(s.config.limit)%.")
+                 : "Charging to 100% once (now \(s.battery.chargeDescription)), then back to \(s.config.limit)%.")
 
 // [Case] Heat threshold, or off
 case "heat":

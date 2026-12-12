@@ -13,7 +13,7 @@ struct ChargeCapBarApp: App {
             PanelView(model: model)
         } label: {
             Image(systemName: model.symbol)
-            Text(model.status.map { "\($0.battery.percent)%" } ?? "–")
+            Text(model.status.map { "\($0.battery.controlPercent)%" } ?? "–")
         }
         .menuBarExtraStyle(.window)
     }
@@ -43,7 +43,7 @@ final class Model: ObservableObject {
         case .heatPaused: return "thermometer.high"
         case .draining: return "exclamationmark.triangle"
         default:
-            let p = s.battery.percent
+            let p = s.battery.controlPercent
             return p >= 88 ? "battery.100percent" : p >= 63 ? "battery.75percent"
                 : p >= 38 ? "battery.50percent" : p >= 13 ? "battery.25percent" : "battery.0percent"
         }
@@ -107,10 +107,11 @@ struct PanelView: View {
 
     private func header(_ s: Status) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("\(s.battery.percent)%").font(.title.bold())
-            // [Case] The battery's own reading differs from macOS's: show it, since the limit uses it
-            if let gauge = s.battery.gaugePercent, gauge != s.battery.percent {
-                Text("Battery's own reading: \(gauge)%").font(.caption).foregroundStyle(.secondary)
+            // [Step] Lead with the battery's own reading, which the limit acts on
+            Text("\(s.battery.controlPercent)%").font(.title.bold())
+            // [Case] macOS's figure differs: show it too, so it can be matched to macOS's battery icon
+            if s.battery.controlPercent != s.battery.percent {
+                Text("macOS shows \(s.battery.percent)%").font(.caption).foregroundStyle(.secondary)
             }
             Text(stateText(s)).foregroundStyle(s.mode == .draining ? .red : .secondary)
         }

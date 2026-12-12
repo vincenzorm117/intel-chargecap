@@ -25,12 +25,13 @@ chargecapd isn't running.
 | Top-up | `BCLM` = 100 until the battery reports fully charged, then back to the limit |
 | Heat pause | `BCLM` = current charge (stops charging) until the battery cools 3 °C below the threshold |
 
-**The menu bar shows about 3% more than the limit.** The battery reports two charge levels: its
-own reading (its gauge's state of charge) and a slightly higher one that macOS displays. The SMC
+**macOS shows about 3% more than the limit.** The battery reports two charge levels: its own
+reading (its gauge's state of charge) and a slightly higher one that macOS displays. The SMC
 compares `BCLM` with the battery's own reading, so with an 80% limit charging stops when the
-battery reads 80% and macOS shows about 83%. The battery really is at 80%. chargecap shows both,
-as in `Battery  83% (battery's own reading: 80%)`, and decides charging from the current into the
-battery rather than either percentage.
+battery reads 80% and macOS's battery icon shows about 83%. The battery really is at 80%.
+chargecap leads with the battery's own reading everywhere (the menu bar, its panel, the CLI and
+the log) and adds macOS's figure, as in `Battery  80% (macOS shows 83%)`. It decides charging from
+the current into the battery rather than either percentage.
 
 **Not included: discharge while plugged in.** This 2018 MacBook Pro has no SMC key that turns
 off the charger input (`CH0I`, `CH0J` and `CH0B` don't exist on it). On top of that, running on
@@ -116,10 +117,10 @@ reliable sign: `chargecap status` shows about 0 mA once it holds.
 
 ### D. Check that it works
 
-- **Quick limit test:** run `chargecap status` and note the battery's own reading. Run
-  `chargecap set <that %>`. Within a minute, `chargecap status` shows `holding` and a current near
-  0 mA. Then run `chargecap set 80` to put the limit back. Use the battery's own reading, not
-  macOS's percent: it's lower, so a limit at macOS's percent lets the battery keep charging.
+- **Quick limit test:** run `chargecap status` and note the battery's charge (the first
+  number). Run `chargecap set <that %>`. Within a minute, `chargecap status` shows `holding` and a
+  current near 0 mA. Then run `chargecap set 80` to put the limit back. Use chargecap's number, not
+  macOS's: macOS's is higher, so a limit at it lets the battery keep charging.
 - **Survives a restart:**
   - CLI: `sudo fdesetup authrestart`. After the restart, `chargecap status` shows
     `SMC BCLM = 80`.
