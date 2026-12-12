@@ -41,7 +41,7 @@ func fmt(_ v: Double) -> String {
 func printStatus(_ s: Status) {
     let b = s.battery
     var lines: [(String, String)] = [
-        ("Battery", "\(b.percent)%"),
+        ("Battery", b.chargeDescription),
         ("State", describe(s.mode, s)),
         ("Limit", "\(s.config.limit)%  (SMC BCLM = \(s.bclm.map(String.init) ?? "?"))"),
         ("Top-up", s.config.topUp ? "on: charging to 100% once" : "off"),
@@ -87,14 +87,14 @@ case "set":
         fail("usage: chargecap set <percent>")
     }
     let s = send(Request(.setLimit, Double(limit)))
-    print("Limit set to \(s.config.limit)%. Battery is at \(s.battery.percent)%.")
+    print("Limit set to \(s.config.limit)%. Battery is at \(s.battery.chargeDescription).")
 
 // [Case] Top-up to 100% once, or cancel it
 case "full":
     let cancel = args.first == "cancel"
     let s = send(Request(.topUp, cancel ? 0 : 1))
     print(cancel ? "Top-up cancelled; limit is \(s.config.limit)%."
-                 : "Charging to 100% once (now \(s.battery.percent)%), then back to \(s.config.limit)%.")
+                 : "Charging to 100% once (now \(s.battery.chargeDescription)), then back to \(s.config.limit)%.")
 
 // [Case] Heat threshold, or off
 case "heat":

@@ -3,10 +3,12 @@ import Testing
 @testable import ChargeCapCore
 
 /// A plugged-in battery at `percent` and `temp` °C, charging unless told otherwise.
+/// `gauge` is the battery's own reading; nil means it isn't reported.
 private func battery(_ percent: Int, temp: Double = 30, charging: Bool = true,
-                     plugged: Bool = true, full: Bool = false, amperage: Int = 1000) -> BatterySnapshot {
+                     plugged: Bool = true, full: Bool = false, amperage: Int = 1000,
+                     gauge: Int? = nil) -> BatterySnapshot {
     BatterySnapshot(percent: percent, isCharging: charging, externalConnected: plugged,
-                    fullyCharged: full, temperatureC: temp, amperageMA: amperage)
+                    fullyCharged: full, temperatureC: temp, amperageMA: amperage, gaugePercent: gauge)
 }
 
 private let base = Config.default  // limit 80, heat 40 °C, no top-up
@@ -21,6 +23,26 @@ private let base = Config.default  // limit 80, heat 40 °C, no top-up
     let d = Policy.decide(battery(55), base, PolicyState())
     #expect(d.bclm == 80)
     #expect(d.mode == .charging)
+}
+
+// Seen on a MacBookPro15,1 with an 80% limit: macOS showed 82% while 865 mA still flowed in,
+// because the battery's own reading was 79%. That is charging, not holding.
+@Test func chargingContinuesPastMacOSPercentUntilCurrentStops() {
+    let d = Policy.decide(battery(82, amperage: 865, gauge: 79), base, PolicyState())
+    #expect(d.mode == .charging)
+    #expect(d.bclm == 80)
+}
+
+// Once the SMC stops, macOS keeps saying "charging" for a while; the current tells the truth.
+@Test func holdsWhenCurrentStopsEvenIfMacOSStillSaysCharging() {
+    let d = Policy.decide(battery(83, charging: true, amperage: 0, gauge: 80), base, PolicyState())
+    #expect(d.mode == .holding)
+    #expect(d.bclm == 80)
+}
+
+@Test func smallCurrentAtTheLimitCountsAsHolding() {
+    let d = Policy.decide(battery(83, charging: false, amperage: -16, gauge: 80), base, PolicyState())
+    #expect(d.mode == .holding)
 }
 
 @Test func followsAChangedLimit() {
@@ -47,6 +69,22 @@ private let base = Config.default  // limit 80, heat 40 °C, no top-up
     #expect(d.state.heatPaused)
     #expect(d.bclm == 62)
     #expect(d.mode == .heatPaused)
+}
+
+// The SMC compares BCLM with the battery's own reading. Capping at macOS's 83% would let a hot
+// battery keep charging from 80% to 83% of its own reading.
+@Test func heatPauseCapsAtTheBatterysOwnReading() {
+    let d = Policy.decide(battery(83, temp: 41, gauge: 80), base, PolicyState())
+    #expect(d.bclm == 80)
+    #expect(d.mode == .heatPaused)
+}
+
+@Test func topUpFinishesWhenTheBatterysOwnReadingIsFull() {
+    var c = base
+    c.topUp = true
+    // macOS already shows 100% while the battery reads 97%: keep charging.
+    #expect(!Policy.decide(battery(100, gauge: 97), c, PolicyState()).topUpFinished)
+    #expect(Policy.decide(battery(100, amperage: 0, gauge: 100), c, PolicyState()).topUpFinished)
 }
 
 @Test func heatPauseHasHysteresis() {
@@ -130,4 +168,81 @@ private let base = Config.default  // limit 80, heat 40 °C, no top-up
     #expect(FourCC.code("BCLM") == 0x4243_4C4D)
     #expect(FourCC.string(0x4243_4C4D) == "BCLM")
     #expect(FourCC.code("ui8") == FourCC.code("ui8 "))
+}
+
+// MARK: - Reading the battery
+
+/// AppleSmartBattery registry values recorded on a MacBookPro15,1 holding at an 80% limit.
+private let heldRegistry: [String: Any] = [
+    "Temperature": 3080,
+    "AppleRawCurrentCapacity": 5385,
+    "AppleRawMaxCapacity": 6816,
+    "CurrentCapacity": 5385,
+    "MaxCapacity": 6816,
+    "DesignCapacity": 7336,
+    "Amperage": -16,
+    "IsCharging": false,
+    "ExternalConnected": true,
+    "FullyCharged": false,
+    "CycleCount": 72,
+    "BatteryData": ["StateOfCharge": 80, "UISoc": 83] as [String: Any],
+]
+
+@Test func readsTheBatterysOwnChargeReading() throws {
+    let b = try Battery.snapshot(registry: heldRegistry, powerSource: nil)
+    #expect(b.gaugePercent == 80)
+    #expect(b.controlPercent == 80)
+    #expect(b.temperatureC == 30.8)
+    #expect(!b.takingCharge)
+}
+
+@Test func worksOutTheBatterysOwnReadingFromRawCapacities() throws {
+    var reg = heldRegistry
+    reg["BatteryData"] = nil
+    // 5385 / 6816 mAh = 79%
+    #expect(try Battery.snapshot(registry: reg, powerSource: nil).gaugePercent == 79)
+}
+
+@Test func fallsBackToMacOSPercentWithoutTheBatterysReading() throws {
+    var reg = heldRegistry
+    reg["BatteryData"] = nil
+    reg["AppleRawCurrentCapacity"] = nil
+    let b = try Battery.snapshot(registry: reg, powerSource: nil)
+    #expect(b.gaugePercent == nil)
+    #expect(b.controlPercent == b.percent)
+}
+
+
+@Test func describesBothReadingsOnlyWhenTheyDiffer() {
+    #expect(battery(83, gauge: 80).chargeDescription == "80% (macOS shows 83%)")
+    #expect(battery(80, gauge: 80).chargeDescription == "80%")
+    #expect(battery(80).chargeDescription == "80%")
+}
+
+// MARK: - Sockets
+
+// chargecapd was killed by SIGPIPE when a client gave up waiting and closed before the reply.
+// Without the fix this test doesn't fail: the whole test process dies.
+@Test func writingToAClosedSocketFailsInsteadOfKillingTheProcess() {
+    var fds: [Int32] = [0, 0]
+    #expect(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0)
+    Client.disableSigpipe(fds[0])
+    close(fds[1])
+    var byte: UInt8 = 1
+    let written = write(fds[0], &byte, 1)
+    let error = errno
+    close(fds[0])
+    #expect(written == -1)
+    #expect(error == EPIPE)
+}
+
+// MARK: - Boot
+
+// Just after boot the battery reports zeros for a few seconds; acting on them logged
+// "onBattery at 0%, 0.0 °C".
+@Test func refusesReadingsTakenBeforeTheBatteryReports() {
+    var reg = heldRegistry
+    reg["Temperature"] = 0
+    #expect(throws: BatteryError.self) { try Battery.snapshot(registry: reg, powerSource: nil) }
+    #expect(throws: BatteryError.self) { try Battery.snapshot(registry: [:], powerSource: nil) }
 }

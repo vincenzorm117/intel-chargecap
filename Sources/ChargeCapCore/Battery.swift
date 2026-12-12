@@ -6,6 +6,10 @@ import IOKit.ps
 public struct BatterySnapshot: Codable, Equatable {
     /// Charge as macOS shows it in the menu bar and `pmset -g batt`, 0–100.
     public var percent: Int
+    /// The battery's own charge reading (its gauge's state of charge), 0–100; nil when not reported.
+    /// The SMC compares BCLM with this, not with `percent`. macOS shows a few points more, so with
+    /// an 80% limit charging stops when this reaches 80 and the menu bar shows about 83%.
+    public var gaugePercent: Int?
     public var isCharging: Bool
     public var externalConnected: Bool
     public var fullyCharged: Bool
@@ -21,8 +25,9 @@ public struct BatterySnapshot: Codable, Equatable {
 
     public init(percent: Int, isCharging: Bool, externalConnected: Bool, fullyCharged: Bool,
                 temperatureC: Double, amperageMA: Int = 0, adapterWatts: Int? = nil,
-                cycleCount: Int = 0, healthPercent: Int? = nil) {
+                cycleCount: Int = 0, healthPercent: Int? = nil, gaugePercent: Int? = nil) {
         self.percent = percent
+        self.gaugePercent = gaugePercent
         self.isCharging = isCharging
         self.externalConnected = externalConnected
         self.fullyCharged = fullyCharged
@@ -33,6 +38,20 @@ public struct BatterySnapshot: Codable, Equatable {
         self.healthPercent = healthPercent
     }
 
+    /// The charge level the SMC acts on: the battery's own reading, or macOS's percent without one.
+    public var controlPercent: Int { gaugePercent ?? percent }
+
+    /// The charge for people to read: the battery's own reading, which the limit acts on, plus
+    /// macOS's figure when it differs, so the two can be matched up.
+    public var chargeDescription: String {
+        guard let gaugePercent, gaugePercent != percent else { return "\(percent)%" }
+        return "\(gaugePercent)% (macOS shows \(percent)%)"
+    }
+
+    /// Taking current from the adapter. Judged from the current, because macOS's charging flag
+    /// stays on for a while after the SMC stops charging at the limit.
+    public var takingCharge: Bool { amperageMA >= Battery.chargingCurrentMA }
+
     /// Plugged in, yet the battery is losing charge: the adapter is too weak for the load.
     public var drainingOnAdapter: Bool {
         externalConnected && amperageMA < -100
@@ -41,8 +60,14 @@ public struct BatterySnapshot: Codable, Equatable {
 
 public enum BatteryError: Error, CustomStringConvertible {
     case noBattery
+    case notReady
 
-    public var description: String { "no internal battery found (AppleSmartBattery)" }
+    public var description: String {
+        switch self {
+        case .noBattery: return "no internal battery found (AppleSmartBattery)"
+        case .notReady: return "the battery hasn't reported its readings yet (normal for a few seconds after boot)"
+        }
+    }
 }
 
 public enum Battery {
@@ -58,8 +83,23 @@ public enum Battery {
               let reg = props?.takeRetainedValue() as? [String: Any]
         else { throw BatteryError.noBattery }
 
+        return try snapshot(registry: reg, powerSource: powerSource())
+    }
+
+    /// Current at or above this, in mA, counts as charging. Holding at the limit reads close to
+    /// 0 mA (−16 mA on the tested MacBookPro15,1); charging reads hundreds.
+    public static let chargingCurrentMA = 50
+
+    /// Builds a snapshot from the AppleSmartBattery registry entry and the power-source description.
+    /// Kept apart from `read()` so it can be tested with recorded values.
+    public static func snapshot(registry reg: [String: Any], powerSource ps: [String: Any]?) throws -> BatterySnapshot {
+        // [Step] Refuse readings taken before the battery has reported
+        // [Case] Just after boot, temperature and capacity read 0 for a few seconds, and so does everything else
+        let rawTemperature = reg["Temperature"] as? Int ?? 0
+        let reportedMax = reg["AppleRawMaxCapacity"] as? Int ?? reg["MaxCapacity"] as? Int ?? 0
+        guard rawTemperature != 0, reportedMax != 0 else { throw BatteryError.notReady }
+
         // [Step] Take percent and charging state from the power-source API, so they match what macOS shows
-        let ps = powerSource()
         let percent: Int
         // [Case] Power-source API available: use its percent
         if let cur = ps?[kIOPSCurrentCapacityKey] as? Int, let max = ps?[kIOPSMaxCapacityKey] as? Int, max > 0 {
@@ -69,6 +109,20 @@ public enum Battery {
             let cur = reg["CurrentCapacity"] as? Int ?? 0
             let max = reg["MaxCapacity"] as? Int ?? 1
             percent = max <= 100 ? cur : Int((Double(cur) / Double(max) * 100).rounded())
+        }
+
+        // [Step] Take the battery's own charge reading, which is what the SMC compares with BCLM
+        let gauge: Int?
+        // [Case] The battery reports it directly
+        if let soc = (reg["BatteryData"] as? [String: Any])?["StateOfCharge"] as? Int {
+            gauge = soc
+        // [Case] Not reported: work it out from the raw capacities in mAh
+        } else if let cur = reg["AppleRawCurrentCapacity"] as? Int,
+                  let max = reg["AppleRawMaxCapacity"] as? Int, max > 100 {
+            gauge = Int((Double(cur) / Double(max) * 100).rounded())
+        // [Case] Neither: callers fall back to macOS's percent
+        } else {
+            gauge = nil
         }
 
         // [Step] Work out health from raw full-charge capacity vs design capacity
@@ -86,11 +140,12 @@ public enum Battery {
             isCharging: ps?[kIOPSIsChargingKey] as? Bool ?? reg["IsCharging"] as? Bool ?? false,
             externalConnected: reg["ExternalConnected"] as? Bool ?? false,
             fullyCharged: reg["FullyCharged"] as? Bool ?? false,
-            temperatureC: Double(reg["Temperature"] as? Int ?? 0) / 100,
+            temperatureC: Double(rawTemperature) / 100,
             amperageMA: reg["Amperage"] as? Int ?? 0,
             adapterWatts: adapter?["Watts"] as? Int,
             cycleCount: reg["CycleCount"] as? Int ?? 0,
-            healthPercent: health
+            healthPercent: health,
+            gaugePercent: gauge
         )
     }
 

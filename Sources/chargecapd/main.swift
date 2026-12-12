@@ -28,6 +28,8 @@ final class Controller {
     var lastWritten: Int?
     /// The last BCLM write error logged, so a failure that repeats every run is logged once.
     var lastWriteError: String?
+    /// Already logged that the battery hasn't reported yet, so it's said once per wait.
+    var loggedNotReady = false
 
     init(dryRun: Bool) throws {
         self.dryRun = dryRun
@@ -40,10 +42,21 @@ final class Controller {
     func apply(reason: String) -> Status? {
         // [Step] Read the battery
         let battery: BatterySnapshot
-        do { battery = try Battery.read() } catch {
+        do {
+            battery = try Battery.read()
+        // [Case] Just after boot the battery reports zeros for a few seconds: change nothing and wait.
+        // The power-source notification or the timer runs again once it reports
+        } catch BatteryError.notReady {
+            if !loggedNotReady {
+                log("waiting for the battery to report; BCLM stays at \((try? Int(smc.readUInt8("BCLM"))).map(String.init) ?? "?")")
+                loggedNotReady = true
+            }
+            return nil
+        } catch {
             log("cannot read battery: \(error)")
             return nil
         }
+        loggedNotReady = false
 
         // [Step] Decide what BCLM should be
         let decision = Policy.decide(battery, config, state)
@@ -53,7 +66,7 @@ final class Controller {
         if decision.topUpFinished {
             config.topUp = false
             save()
-            log("top-up finished at \(battery.percent)%; back to the \(config.limit)% limit")
+            log("top-up finished at \(battery.chargeDescription); back to the \(config.limit)% limit")
         }
 
         // [Step] Write BCLM only when it differs, and say so when something else changed it
@@ -73,7 +86,7 @@ final class Controller {
                     try smc.writeUInt8("BCLM", UInt8(decision.bclm))
                     written = decision.bclm
                     lastWriteError = nil
-                    log("BCLM \(current.map(String.init) ?? "?") -> \(decision.bclm) (\(reason), battery \(battery.percent)%)")
+                    log("BCLM \(current.map(String.init) ?? "?") -> \(decision.bclm) (\(reason), battery \(battery.chargeDescription))")
                 } catch {
                     // [Case] Same failure as last time (e.g. no BCLM key on this Mac): don't repeat it every 30 seconds
                     let message = "\(error)"
@@ -88,7 +101,7 @@ final class Controller {
 
         // [Step] Log mode changes, e.g. the start and end of a heat pause
         if decision.mode != lastMode {
-            log("mode: \(lastMode?.rawValue ?? "start") -> \(decision.mode.rawValue) at \(battery.percent)%, \(String(format: "%.1f", battery.temperatureC)) °C")
+            log("mode: \(lastMode?.rawValue ?? "start") -> \(decision.mode.rawValue) at \(battery.chargeDescription), \(String(format: "%.1f", battery.temperatureC)) °C")
             lastMode = decision.mode
         }
 
@@ -190,6 +203,10 @@ final class SocketServer {
 
     private static func serve(_ client: Int32, _ handler: (Request) -> Response) {
         defer { close(client) }
+        // [Step] Survive a client that closes before the reply (the CLI and menu bar give up after
+        // 5 seconds): the write fails instead of SIGPIPE killing the daemon
+        Client.disableSigpipe(client)
+
         // [Step] Give a slow or stuck client 2 seconds, so it can't hold up the daemon
         var timeout = timeval(tv_sec: 2, tv_usec: 0)
         setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
@@ -270,6 +287,10 @@ func watchSleepWake() {
 
 let args = Set(CommandLine.arguments.dropFirst())
 let dryRun = args.contains("--dry-run")
+
+// [Step] Never die from SIGPIPE: a failed write is handled where it happens. Sockets also set
+// SO_NOSIGPIPE; this covers anything else, such as a log pipe when run by hand
+signal(SIGPIPE, SIG_IGN)
 
 // [Step] Refuse to run as a normal user unless in dry-run mode, since SMC writes would fail
 // [Case] Not root and not dry-run

@@ -1,7 +1,7 @@
 /// What the daemon is doing with the battery right now.
 public enum Mode: String, Codable, Equatable {
-    case charging        // below the target and charging
-    case holding         // at the target; the SMC has stopped charging
+    case charging        // current is flowing into the battery
+    case holding         // no current: the SMC has stopped charging at the target
     case toppingUp       // charging to 100% once
     case heatPaused      // charging paused until the battery cools
     case onBattery       // unplugged; nothing to control
@@ -47,16 +47,18 @@ public enum Policy {
         }
 
         // [Step] End a top-up once the battery is full
-        let topUpFinished = config.topUp && (b.fullyCharged || b.percent >= 100)
+        let topUpFinished = config.topUp && (b.fullyCharged || b.controlPercent >= 100)
         let toppingUp = config.topUp && !topUpFinished
 
         // [Step] Pick the charge target: 100 during a top-up, otherwise the limit
         var target = toppingUp ? 100 : config.limit
 
-        // [Step] While paused for heat, cap the target at the current charge so the SMC stops charging
+        // [Step] While paused for heat, cap the target at the current charge so the SMC stops charging.
+        // Uses the battery's own reading, which the SMC compares with BCLM: macOS's percent is a few
+        // points higher, so capping at it would let the battery keep charging.
         // [Case] Heat pause wins over top-up: a hot battery shouldn't be pushed to 100%
         if state.heatPaused {
-            target = min(target, b.percent)
+            target = min(target, b.controlPercent)
         }
         let bclm = max(min(target, 100), minimumBCLM)
 
@@ -70,9 +72,10 @@ public enum Policy {
         else if state.heatPaused { mode = .heatPaused }
         // [Case] Charging to 100% once
         else if toppingUp { mode = .toppingUp }
-        // [Case] Below target and taking charge
-        else if b.isCharging, b.percent < target { mode = .charging }
-        // [Case] At or above target, or the SMC has stopped
+        // [Case] Current is flowing into the battery. Judged from the current, not the percent: the
+        // SMC keeps charging past macOS's 80% until the battery's own reading reaches the limit
+        else if b.takingCharge { mode = .charging }
+        // [Case] No current: the SMC has stopped at the limit
         else { mode = .holding }
 
         return Decision(bclm: bclm, mode: mode, state: state, topUpFinished: topUpFinished)
