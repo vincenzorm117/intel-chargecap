@@ -46,6 +46,17 @@ if [[ ! -x build/chargecapd || ! -x build/chargecap || ! -d build/ChargeCap.app 
   exit 1
 fi
 
+# [Step] Refuse on a Mac without the BCLM key: chargecapd would have nothing to control
+# [Case] Apple Silicon (hw.optional.arm64 is 1 even under Rosetta); in a dry run, only warn
+if [[ $(sysctl -n hw.optional.arm64 2>/dev/null) == 1 ]]; then
+  print -u2 "This is an Apple Silicon Mac. chargecap only supports Intel Macs, which have the SMC key BCLM."
+  (( dry )) || exit 1
+# [Case] Intel, but this model has no BCLM key
+elif [[ $(build/chargecap smc read BCLM 2>&1) != 'BCLM ['* ]]; then
+  print -u2 "This Mac has no SMC key BCLM, so chargecap can't set a charge limit on it."
+  (( dry )) || exit 1
+fi
+
 # [Step] Refuse while AlDente runs: both programs write the same SMC key and would fight
 # [Case] AlDente or its helper is running; in a dry run, only warn
 if pgrep -xq AlDente || pgrep -fq aldente-pro.helper; then

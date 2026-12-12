@@ -31,7 +31,8 @@ battery ends clamshell mode, so a closed-lid Mac would go to sleep. If the batte
 limit, it comes down with normal use once you unplug.
 
 Tested on a MacBookPro15,1 (Intel, T2) with macOS 15.8. Apple Silicon Macs use different keys
-and aren't supported.
+and aren't supported: `scripts/install.sh` refuses to install on them, or on any Mac without a
+`BCLM` key.
 
 ## Instructions for you to run
 
@@ -79,7 +80,9 @@ step says so.
 2. **Allow the background items.** macOS shows a **Background Items Added** notification.
    - GUI: System Settings → General → Login Items & Extensions → **Allow in the Background**:
      make sure **chargecapd** and **ChargeCap** are on. They may show as "unidentified
-     developer", because the build is signed ad hoc.
+     developer", because the build is signed ad hoc. If you have an Apple Developer ID, build
+     with `CHARGECAP_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" scripts/build.sh`
+     to sign it as yourself; `security find-identity -v -p codesigning` lists your certificates.
    - CLI: `launchctl print system/com.chargecap.daemon | grep state` should print
      `state = running`.
 3. **Start the menu bar app.** The installer starts it now and at every login.

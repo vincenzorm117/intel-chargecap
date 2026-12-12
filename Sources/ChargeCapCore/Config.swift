@@ -22,6 +22,14 @@ public struct Config: Codable, Equatable {
         self.topUp = topUp
     }
 
+    /// A requested limit as a whole percent, or nil when it isn't a whole number in `limitRange`.
+    /// Checks the range while the value is still a Double: `Int(1e300)` would crash.
+    public static func limit(from value: Double) -> Int? {
+        let range = Double(limitRange.lowerBound)...Double(limitRange.upperBound)
+        guard value == value.rounded(), range.contains(value) else { return nil }
+        return Int(value)
+    }
+
     /// Clamps values into their allowed ranges, so a hand-edited file can't set something unsafe.
     public func sanitized() -> Config {
         var c = self

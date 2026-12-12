@@ -99,6 +99,20 @@ private let base = Config.default  // limit 80, heat 40 °C, no top-up
     #expect(Config(limit: 150, heatThresholdC: nil, topUp: false).sanitized().limit == 100)
 }
 
+@Test func requestedLimitMustBeAWholeNumberInRange() {
+    #expect(Config.limit(from: 80) == 80)
+    #expect(Config.limit(from: 20) == 20)
+    #expect(Config.limit(from: 100) == 100)
+    #expect(Config.limit(from: 80.5) == nil)
+    #expect(Config.limit(from: 19) == nil)
+    #expect(Config.limit(from: 101) == nil)
+    // Values too large for Int used to crash the daemon in Int(v).
+    #expect(Config.limit(from: 1e300) == nil)
+    #expect(Config.limit(from: -1e300) == nil)
+    #expect(Config.limit(from: .infinity) == nil)
+    #expect(Config.limit(from: .nan) == nil)
+}
+
 @Test func configRoundTripsThroughDisk() throws {
     let url = FileManager.default.temporaryDirectory
         .appendingPathComponent("chargecap-test-\(UUID().uuidString)/config.json")

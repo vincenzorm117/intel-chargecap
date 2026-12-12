@@ -2,6 +2,10 @@
 # Build chargecap, chargecapd and ChargeCap.app into build/.
 #   scripts/build.sh            build
 #   scripts/build.sh --dry-run  print the commands instead
+#
+# Signs ad hoc by default. To sign with your Developer ID instead, so macOS shows your name
+# rather than "unidentified developer", name the certificate:
+#   CHARGECAP_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" scripts/build.sh
 set -euo pipefail
 
 # [Step] Parse the one option
@@ -23,6 +27,19 @@ run() {
 # [Step] Work from the repo root, wherever the script is called from
 cd "${0:A:h}/.."
 
+# [Step] Pick the signing identity, and check a named one exists before spending time on a build
+identity=${CHARGECAP_SIGN_IDENTITY:--}
+sign_opts=()
+# [Case] A real certificate: check it's in the keychain; sign with hardened runtime and a timestamp
+if [[ $identity != - ]]; then
+  if ! security find-identity -v -p codesigning | grep -qF -- "\"$identity\""; then
+    print -u2 "No valid code-signing identity named \"$identity\". Installed identities:"
+    security find-identity -v -p codesigning >&2
+    exit 1
+  fi
+  sign_opts=(--options runtime --timestamp)
+fi
+
 # [Step] Compile everything in release mode
 run swift build -c release
 bin=$(swift build -c release --show-bin-path)
@@ -35,8 +52,13 @@ run cp $bin/chargecap $bin/chargecapd build/
 run cp $bin/ChargeCapBar $app/Contents/MacOS/ChargeCap
 run cp packaging/Info.plist $app/Contents/Info.plist
 
-# [Step] Sign ad hoc; macOS requires a signature to run on Intel too, and launchd prefers one
-run codesign --force --sign - build/chargecap build/chargecapd
-run codesign --force --sign - $app
+# [Step] Sign; macOS requires a signature to run on Intel too, and launchd prefers one
+run codesign --force $sign_opts --sign $identity build/chargecap build/chargecapd
+run codesign --force $sign_opts --sign $identity $app
 
+# [Case] Ad hoc: say how to get a named signature
+if [[ $identity == - ]] && (( ! dry )); then
+  print "Signed ad hoc, so macOS lists it as from an unidentified developer."
+  print "To sign as yourself, set CHARGECAP_SIGN_IDENTITY (see the top of this script)."
+fi
 (( dry )) || print "Built build/chargecap, build/chargecapd and $app. Next: scripts/install.sh"
