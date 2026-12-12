@@ -28,6 +28,8 @@ final class Controller {
     var lastWritten: Int?
     /// The last BCLM write error logged, so a failure that repeats every run is logged once.
     var lastWriteError: String?
+    /// Already logged that the battery hasn't reported yet, so it's said once per wait.
+    var loggedNotReady = false
 
     init(dryRun: Bool) throws {
         self.dryRun = dryRun
@@ -40,10 +42,21 @@ final class Controller {
     func apply(reason: String) -> Status? {
         // [Step] Read the battery
         let battery: BatterySnapshot
-        do { battery = try Battery.read() } catch {
+        do {
+            battery = try Battery.read()
+        // [Case] Just after boot the battery reports zeros for a few seconds: change nothing and wait.
+        // The power-source notification or the timer runs again once it reports
+        } catch BatteryError.notReady {
+            if !loggedNotReady {
+                log("waiting for the battery to report; BCLM stays at \((try? Int(smc.readUInt8("BCLM"))).map(String.init) ?? "?")")
+                loggedNotReady = true
+            }
+            return nil
+        } catch {
             log("cannot read battery: \(error)")
             return nil
         }
+        loggedNotReady = false
 
         // [Step] Decide what BCLM should be
         let decision = Policy.decide(battery, config, state)

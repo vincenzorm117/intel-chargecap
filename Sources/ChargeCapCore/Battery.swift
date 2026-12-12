@@ -59,8 +59,14 @@ public struct BatterySnapshot: Codable, Equatable {
 
 public enum BatteryError: Error, CustomStringConvertible {
     case noBattery
+    case notReady
 
-    public var description: String { "no internal battery found (AppleSmartBattery)" }
+    public var description: String {
+        switch self {
+        case .noBattery: return "no internal battery found (AppleSmartBattery)"
+        case .notReady: return "the battery hasn't reported its readings yet (normal for a few seconds after boot)"
+        }
+    }
 }
 
 public enum Battery {
@@ -86,6 +92,12 @@ public enum Battery {
     /// Builds a snapshot from the AppleSmartBattery registry entry and the power-source description.
     /// Kept apart from `read()` so it can be tested with recorded values.
     public static func snapshot(registry reg: [String: Any], powerSource ps: [String: Any]?) throws -> BatterySnapshot {
+        // [Step] Refuse readings taken before the battery has reported
+        // [Case] Just after boot, temperature and capacity read 0 for a few seconds, and so does everything else
+        let rawTemperature = reg["Temperature"] as? Int ?? 0
+        let reportedMax = reg["AppleRawMaxCapacity"] as? Int ?? reg["MaxCapacity"] as? Int ?? 0
+        guard rawTemperature != 0, reportedMax != 0 else { throw BatteryError.notReady }
+
         // [Step] Take percent and charging state from the power-source API, so they match what macOS shows
         let percent: Int
         // [Case] Power-source API available: use its percent
@@ -127,7 +139,7 @@ public enum Battery {
             isCharging: ps?[kIOPSIsChargingKey] as? Bool ?? reg["IsCharging"] as? Bool ?? false,
             externalConnected: reg["ExternalConnected"] as? Bool ?? false,
             fullyCharged: reg["FullyCharged"] as? Bool ?? false,
-            temperatureC: Double(reg["Temperature"] as? Int ?? 0) / 100,
+            temperatureC: Double(rawTemperature) / 100,
             amperageMA: reg["Amperage"] as? Int ?? 0,
             adapterWatts: adapter?["Watts"] as? Int,
             cycleCount: reg["CycleCount"] as? Int ?? 0,

@@ -235,3 +235,14 @@ private let heldRegistry: [String: Any] = [
     #expect(written == -1)
     #expect(error == EPIPE)
 }
+
+// MARK: - Boot
+
+// Just after boot the battery reports zeros for a few seconds; acting on them logged
+// "onBattery at 0%, 0.0 °C".
+@Test func refusesReadingsTakenBeforeTheBatteryReports() {
+    var reg = heldRegistry
+    reg["Temperature"] = 0
+    #expect(throws: BatteryError.self) { try Battery.snapshot(registry: reg, powerSource: nil) }
+    #expect(throws: BatteryError.self) { try Battery.snapshot(registry: [:], powerSource: nil) }
+}
