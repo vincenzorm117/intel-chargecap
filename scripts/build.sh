@@ -47,10 +47,23 @@ bin=$(swift build -c release --show-bin-path)
 # [Step] Lay out build/: the two command-line binaries and the app bundle
 app=build/ChargeCap.app
 run rm -rf build
-run mkdir -p $app/Contents/MacOS
+run mkdir -p $app/Contents/MacOS $app/Contents/Resources
 run cp $bin/chargecap $bin/chargecapd build/
 run cp $bin/ChargeCapBar $app/Contents/MacOS/ChargeCap
 run cp packaging/Info.plist $app/Contents/Info.plist
+
+# [Step] Make the app icon: every size macOS asks for, from the one 1024px picture
+iconset=build/AppIcon.iconset
+run mkdir -p $iconset
+# sips names each file it writes; keep that quiet, but not the dry run's own output
+sips_out=/dev/null
+(( dry )) && sips_out=/dev/stdout
+for px in 16 32 128 256 512; do
+  run sips -z $px $px packaging/AppIcon.png --out $iconset/icon_${px}x${px}.png >$sips_out
+  run sips -z $((px * 2)) $((px * 2)) packaging/AppIcon.png --out $iconset/icon_${px}x${px}@2x.png >$sips_out
+done
+run iconutil -c icns $iconset -o $app/Contents/Resources/AppIcon.icns
+run rm -rf $iconset
 
 # [Step] Sign; macOS requires a signature to run on Intel too, and launchd prefers one
 run codesign --force $sign_opts --sign $identity build/chargecap build/chargecapd
