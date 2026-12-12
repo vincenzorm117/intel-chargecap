@@ -1,0 +1,158 @@
+# chargecap
+
+Keeps a MacBook's battery at a charge limit (80% by default), like AlDente, for a Mac that
+stays plugged in, such as a lid-closed home server.
+
+- **chargecapd** is a root LaunchDaemon. It starts at boot, before anyone logs in, and keeps the
+  limit applied. It re-checks every 30 seconds, whenever the power source changes, and after wake.
+- **chargecap** is the command-line tool. It works over SSH and needs no sudo for admin users.
+- **ChargeCap** is a menu bar app with the charge, a limit slider and the extras. It's optional:
+  quitting it doesn't stop the limit.
+
+Extras: **top-up** (charge to 100% once, then go back to the limit) and **heat protection**
+(pause charging while the battery is at or above 40 °C, and resume below 37 °C).
+
+## How it works
+
+On Intel Macs the SMC (System Management Controller) has a key, `BCLM`, that sets the highest
+charge level. chargecapd writes the limit there, and the SMC firmware stops charging at that
+level. Because the firmware enforces it, the limit holds while the Mac sleeps and even if
+chargecapd isn't running.
+
+| Feature | How |
+|---|---|
+| Limit | `BCLM` = limit |
+| Top-up | `BCLM` = 100 until the battery reports fully charged, then back to the limit |
+| Heat pause | `BCLM` = current charge (stops charging) until the battery cools 3 °C below the threshold |
+
+**Not included: discharge while plugged in.** This 2018 MacBook Pro has no SMC key that turns
+off the charger input (`CH0I`, `CH0J` and `CH0B` don't exist on it). On top of that, running on
+battery ends clamshell mode, so a closed-lid Mac would go to sleep. If the battery is above the
+limit, it comes down with normal use once you unplug.
+
+Tested on a MacBookPro15,1 (Intel, T2) with macOS 15.8. Apple Silicon Macs use different keys
+and aren't supported.
+
+## Instructions for you to run
+
+Each step gives the Terminal way and the System Settings way. Where there's only one way, the
+step says so.
+
+### A. Before installing: turn off what would conflict
+
+1. **Turn off macOS's own battery management.** It also changes the charge limit.
+   - GUI: System Settings → Battery → click (i) next to **Battery Health** → turn off
+     **Manage battery longevity** → Done.
+   - CLI: none. macOS has no supported command for this setting.
+2. **Quit AlDente**, if you have it.
+   - GUI: click the AlDente menu bar icon → Quit.
+   - CLI: `osascript -e 'quit app "AlDente"'`
+3. **Stop AlDente from starting again.** It writes the same `BCLM` key, so the two would fight.
+   - GUI: System Settings → General → Login Items & Extensions:
+     - Under **Open at Login**, select AlDente and click **−**.
+     - Under **Allow in the Background**, turn AlDente off.
+   - CLI (stops its root helper): `sudo launchctl bootout system/com.apphousekitchen.aldente-pro.helper`
+   - Check: `pgrep -l AlDente` prints nothing.
+4. **Check you're an admin.** Only admins can control chargecapd without sudo.
+   - GUI: System Settings → Users & Groups shows **Admin** under your name.
+   - CLI: `id -Gn | grep -qw admin && echo admin`
+
+### B. Build and install
+
+1. **Build, preview and install.** This step is CLI only. The installer asks for your password
+   when it needs sudo.
+   ```sh
+   cd ~/repos/chargecap
+   scripts/build.sh
+   scripts/install.sh --dry-run    # shows every command; changes nothing
+   scripts/install.sh
+   ```
+   It installs these files:
+
+   | File | Installed to |
+   |---|---|
+   | `chargecapd` | `/Library/PrivilegedHelperTools/chargecapd` (root-owned, because it runs as root) |
+   | `chargecap` | `/usr/local/bin/chargecap` |
+   | `ChargeCap.app` | `/Applications/ChargeCap.app` |
+   | Daemon plist | `/Library/LaunchDaemons/com.chargecap.daemon.plist` |
+   | Menu bar plist | `~/Library/LaunchAgents/com.chargecap.menubar.plist` |
+2. **Allow the background items.** macOS shows a **Background Items Added** notification.
+   - GUI: System Settings → General → Login Items & Extensions → **Allow in the Background**:
+     make sure **chargecapd** and **ChargeCap** are on. They may show as "unidentified
+     developer", because the build is signed ad hoc.
+   - CLI: `launchctl print system/com.chargecap.daemon | grep state` should print
+     `state = running`.
+3. **Start the menu bar app.** The installer starts it now and at every login.
+   - GUI: open **ChargeCap** from Applications. The percentage appears in the menu bar.
+   - CLI: `open -a ChargeCap`
+
+### C. Daily use
+
+| Task | CLI | Menu bar |
+|---|---|---|
+| See status | `chargecap status` (`--json` for scripts) | Click the battery percentage |
+| Change the limit | `chargecap set 80` | Drag **Charge limit** |
+| Charge to 100% once | `chargecap full` (`chargecap full cancel` to stop) | **Charge to 100% once** |
+| Heat protection | `chargecap heat 40`, `chargecap heat off` | **Pause charging when hot** with the °C stepper |
+| Read the log | `tail -f /var/log/chargecapd.log` | Finder → Go → Go to Folder… → `/var/log` → open `chargecapd.log` |
+
+To check the battery with macOS's own tools:
+- GUI: click the battery icon in the menu bar. At the limit it shows **Power Source: Power
+  Adapter** and **Battery Is Not Charging**.
+- CLI: `pmset -g batt` shows `AC attached; not charging`.
+
+### D. Check that it works
+
+- **Quick limit test:** run `chargecap set <current %>`. Within a minute, `pmset -g batt` shows
+  `not charging`. Then run `chargecap set 80` to put the limit back.
+- **Survives a restart:**
+  - CLI: `sudo fdesetup authrestart`. After the restart, `chargecap status` shows
+    `SMC BCLM = 80`.
+  - GUI: Apple menu → Restart.
+- **Holds over a day:** the battery stays at 78–80% with the lid closed.
+  `grep BCLM /var/log/chargecapd.log` shows no unexpected changes.
+
+### E. Uninstall
+
+- CLI: run `scripts/uninstall.sh`. It stops both services, puts `BCLM` back to 100 (the macOS
+  default) and removes every installed file.
+- GUI follow-up: System Settings → General → Login Items & Extensions should no longer list
+  ChargeCap. If `ChargeCap.app` is still in Applications, drag it to the Trash.
+
+## Troubleshooting
+
+- **`State: plugged in but draining`** means the adapter is too weak for the load. For example,
+  a 20 W USB-C charger can't power a 15″ MacBook Pro, which came with 87 W. The battery runs down
+  while plugged in, whatever the limit. Use a charger of at least the original wattage.
+- **`BCLM was changed ... by something else`** in the log means AlDente or macOS's **Manage
+  battery longevity** is also setting the limit. Turn them off (step A).
+  chargecapd sets the value back within 30 seconds either way.
+- **`chargecapd is not running`**: see `tail /var/log/chargecapd.log`. Restart it with
+  `sudo launchctl kickstart -k system/com.chargecap.daemon`.
+
+## Development
+
+```sh
+swift build && swift test           # all decisions are in Policy.swift, covered by tests
+chargecap smc read BCLM TB0T        # read SMC keys (no root needed)
+chargecap smc keys CH               # list SMC keys starting with CH
+
+# Run a development daemon without root; it logs what it would write and never writes.
+export CHARGECAP_SOCKET=/tmp/cc.sock CHARGECAP_CONFIG=/tmp/cc/config.json
+.build/debug/chargecapd --dry-run &
+.build/debug/chargecap status
+```
+
+Layout:
+
+| Path | Contents |
+|---|---|
+| `Sources/CSMC` | C access to AppleSMC, kept in C so the 80-byte kernel struct is exact |
+| `Sources/ChargeCapCore` | SMC wrapper, battery readings, config, policy, socket client |
+| `Sources/chargecapd` | The daemon. Listens on `/var/run/chargecap.sock` (root:admin, mode 0660) |
+| `Sources/chargecap` | The CLI |
+| `Sources/ChargeCapBar` | The menu bar app |
+| `packaging/` | launchd plists and the app's `Info.plist` |
+| `scripts/` | Build, install and uninstall scripts; each takes `--dry-run` |
+
+Settings are stored in `/Library/Application Support/chargecap/config.json`.
