@@ -19,7 +19,7 @@ jobs:
     # An Apple Silicon runner; scripts/build.sh compiles for Intel (x86_64) regardless.
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Work out the version
         run: |
@@ -71,7 +71,7 @@ jobs:
 
       - name: Keep the package as a run artifact
         if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ChargeCap-pkg
           path: build/ChargeCap-*.pkg
