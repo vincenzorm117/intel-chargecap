@@ -94,10 +94,10 @@ final class Controller {
             break
         // [Case] New limit: must be a whole number in range
         case .setLimit:
-            guard let v = request.value, v == v.rounded(), Config.limitRange.contains(Int(v)) else {
+            guard let v = request.value, let limit = Config.limit(from: v) else {
                 return Response(error: "limit must be a whole number from \(Config.limitRange.lowerBound) to \(Config.limitRange.upperBound)")
             }
-            config.limit = Int(v)
+            config.limit = limit
             save()
             log("limit set to \(config.limit)%")
         // [Case] Start (1) or cancel (0) a one-time charge to 100%
