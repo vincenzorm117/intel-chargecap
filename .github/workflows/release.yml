@@ -1,0 +1,77 @@
+# Build the installer package and attach it to a GitHub release.
+#   Push a tag such as v0.2.0: builds ChargeCap-0.2.0.pkg and attaches it to the v0.2.0 release,
+#   creating the release (with notes from the merged pull requests) if it doesn't exist yet.
+#   A pull request, or a run by hand (Actions → Release → Run workflow): builds the package and
+#   keeps it as a downloadable artifact of the run, without touching any release.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # create the release and upload the package to it
+
+jobs:
+  package:
+    # An Apple Silicon runner; scripts/build.sh compiles for Intel (x86_64) regardless.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Work out the version
+        run: |
+          # [Case] A tag push: the version is the tag without its "v", and must look like 1.2.3
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            version=${GITHUB_REF_NAME#v}
+            if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Tag $GITHUB_REF_NAME isn't a version like v1.2.3"
+              exit 1
+            fi
+            echo "CHARGECAP_VERSION=$version" >> $GITHUB_ENV
+          fi
+          # [Case] A manual run: build.sh uses packaging/Info.plist's version
+
+      - name: Test
+        run: swift test
+
+      - name: Build
+        run: scripts/build.sh
+
+      - name: Check the binaries are for Intel
+        run: |
+          for f in build/chargecap build/chargecapd build/ChargeCap.app/Contents/MacOS/ChargeCap; do
+            archs=$(lipo -archs $f)
+            echo "$f: $archs"
+            [[ $archs == x86_64 ]] || { echo "::error::$f is built for $archs, not x86_64"; exit 1; }
+          done
+
+      - name: Make the installer package
+        run: |
+          scripts/package.sh
+          pkg=$(ls build/ChargeCap-*.pkg)
+          echo "PKG=$pkg" >> $GITHUB_ENV
+          pkgutil --payload-files $pkg | grep -v '/\._'
+
+      - name: Attach the package to the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # [Case] The release already exists (made on the Releases page): add or replace the package
+          if gh release view $TAG >/dev/null 2>&1; then
+            gh release upload $TAG $PKG --clobber
+          # [Case] Just a tag: make the release, with notes from the pull requests since the last one
+          else
+            gh release create $TAG $PKG --verify-tag --generate-notes --title "ChargeCap $CHARGECAP_VERSION"
+          fi
+
+      - name: Keep the package as a run artifact
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChargeCap-pkg
+          path: build/ChargeCap-*.pkg

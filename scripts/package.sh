@@ -48,7 +48,8 @@ if [[ -n $identity ]]; then
   sign_opts=(--sign $identity --timestamp)
 fi
 
-version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' packaging/Info.plist)
+# The built app's version: packaging/Info.plist's, or CHARGECAP_VERSION if build.sh was given one
+version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build/ChargeCap.app/Contents/Info.plist)
 work=build/pkg
 root=$work/root
 scripts=$work/scripts

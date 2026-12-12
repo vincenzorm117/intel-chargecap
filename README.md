@@ -99,6 +99,8 @@ step says so.
    `scripts/install.sh` as that user later to add it. The package is unsigned, so it opens on the
    Mac that built it, but Gatekeeper blocks a downloaded copy. To sign it, set
    `CHARGECAP_INSTALLER_IDENTITY="Developer ID Installer: Your Name (TEAMID)"`.
+   **Or download it** from the repository's Releases page: each `ChargeCap-<version>.pkg` there is
+   built by GitHub Actions (see Releases below).
 2. **Allow the background items.** macOS shows a **Background Items Added** notification.
    - GUI: System Settings → General → Login Items & Extensions → **Allow in the Background**:
      make sure **chargecapd** and **ChargeCap** are on. They may show as "unidentified
@@ -173,6 +175,17 @@ export CHARGECAP_SOCKET=/tmp/cc.sock CHARGECAP_CONFIG=/tmp/cc/config.json
 .build/debug/chargecap status
 ```
 
+Releases: push a version tag and `.github/workflows/release.yml` builds the installer package on
+GitHub and attaches it to that release, creating the release if needed:
+
+```sh
+git tag v0.2.0 && git push origin v0.2.0   # → ChargeCap-0.2.0.pkg on the v0.2.0 release
+```
+
+The tag sets the version (`CHARGECAP_VERSION`), so `packaging/Info.plist` needn't be bumped. The
+workflow also builds the package for every pull request, as a downloadable artifact of the run.
+`scripts/build.sh` always compiles for Intel, so the Apple Silicon runner makes Intel binaries.
+
 Layout:
 
 | Path | Contents |
@@ -185,5 +198,6 @@ Layout:
 | `packaging/` | launchd plists, the app's `Info.plist` and its icon |
 | `packaging/pkg/` | The installer package's scripts, layout and welcome pages |
 | `scripts/` | Build, install, package and uninstall scripts; each takes `--dry-run` |
+| `.github/workflows/release.yml` | Builds the installer package for tags and pull requests |
 
 Settings are stored in `/Library/Application Support/chargecap/config.json`.

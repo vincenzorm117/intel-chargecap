@@ -3,6 +3,10 @@
 #   scripts/build.sh            build
 #   scripts/build.sh --dry-run  print the commands instead
 #
+# Always builds for Intel (x86_64), even on an Apple Silicon Mac, since chargecap only runs on Intel.
+# The version comes from packaging/Info.plist; set CHARGECAP_VERSION=1.2.3 to override it, as the
+# release workflow does with the tag's version.
+#
 # Signs ad hoc by default. To sign with your Developer ID instead, so macOS shows your name
 # rather than "unidentified developer", name the certificate:
 #   CHARGECAP_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" scripts/build.sh
@@ -40,9 +44,9 @@ if [[ $identity != - ]]; then
   sign_opts=(--options runtime --timestamp)
 fi
 
-# [Step] Compile everything in release mode
-run swift build -c release
-bin=$(swift build -c release --show-bin-path)
+# [Step] Compile everything in release mode, for Intel
+run swift build -c release --arch x86_64
+bin=$(swift build -c release --arch x86_64 --show-bin-path)
 
 # [Step] Lay out build/: the two command-line binaries and the app bundle
 app=build/ChargeCap.app
@@ -51,6 +55,10 @@ run mkdir -p $app/Contents/MacOS $app/Contents/Resources
 run cp $bin/chargecap $bin/chargecapd build/
 run cp $bin/ChargeCapBar $app/Contents/MacOS/ChargeCap
 run cp packaging/Info.plist $app/Contents/Info.plist
+# [Case] A version was given: stamp it into the app, which scripts/package.sh reads it from
+if [[ -n ${CHARGECAP_VERSION:-} ]]; then
+  run /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $CHARGECAP_VERSION" $app/Contents/Info.plist
+fi
 
 # [Step] Make the app icon: every size macOS asks for, from the one 1024px picture
 iconset=build/AppIcon.iconset
