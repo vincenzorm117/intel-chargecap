@@ -27,6 +27,8 @@ public enum Client {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw ClientError.io(String(cString: strerror(errno))) }
         defer { close(fd) }
+        // [Step] Report a daemon that closes early as an error, rather than dying from SIGPIPE
+        disableSigpipe(fd)
         var timeout = timeval(tv_sec: 5, tv_usec: 0)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
 
@@ -75,6 +77,13 @@ public enum Client {
         if let error = response.error { throw ClientError.daemon(error) }
         guard let status = response.status else { throw ClientError.io("empty reply") }
         return status
+    }
+
+    /// Makes a write to a socket whose other end has closed fail with EPIPE, instead of killing
+    /// the whole process with SIGPIPE.
+    public static func disableSigpipe(_ fd: Int32) {
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
     }
 
     /// Builds a sockaddr_un for a filesystem path.

@@ -218,3 +218,20 @@ private let heldRegistry: [String: Any] = [
     #expect(battery(80, gauge: 80).chargeDescription == "80%")
     #expect(battery(80).chargeDescription == "80%")
 }
+
+// MARK: - Sockets
+
+// chargecapd was killed by SIGPIPE when a client gave up waiting and closed before the reply.
+// Without the fix this test doesn't fail: the whole test process dies.
+@Test func writingToAClosedSocketFailsInsteadOfKillingTheProcess() {
+    var fds: [Int32] = [0, 0]
+    #expect(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0)
+    Client.disableSigpipe(fds[0])
+    close(fds[1])
+    var byte: UInt8 = 1
+    let written = write(fds[0], &byte, 1)
+    let error = errno
+    close(fds[0])
+    #expect(written == -1)
+    #expect(error == EPIPE)
+}

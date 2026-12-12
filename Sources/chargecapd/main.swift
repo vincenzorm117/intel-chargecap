@@ -190,6 +190,10 @@ final class SocketServer {
 
     private static func serve(_ client: Int32, _ handler: (Request) -> Response) {
         defer { close(client) }
+        // [Step] Survive a client that closes before the reply (the CLI and menu bar give up after
+        // 5 seconds): the write fails instead of SIGPIPE killing the daemon
+        Client.disableSigpipe(client)
+
         // [Step] Give a slow or stuck client 2 seconds, so it can't hold up the daemon
         var timeout = timeval(tv_sec: 2, tv_usec: 0)
         setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
@@ -270,6 +274,10 @@ func watchSleepWake() {
 
 let args = Set(CommandLine.arguments.dropFirst())
 let dryRun = args.contains("--dry-run")
+
+// [Step] Never die from SIGPIPE: a failed write is handled where it happens. Sockets also set
+// SO_NOSIGPIPE; this covers anything else, such as a log pipe when run by hand
+signal(SIGPIPE, SIG_IGN)
 
 // [Step] Refuse to run as a normal user unless in dry-run mode, since SMC writes would fail
 // [Case] Not root and not dry-run
